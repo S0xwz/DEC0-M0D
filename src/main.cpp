@@ -2,6 +2,7 @@
 #include <Geode/modify/EditorPauseLayer.hpp>
 #include <cmath>
 #include <set>
+#include <tuple>
 
 using namespace geode::prelude;
 
@@ -21,49 +22,39 @@ class $modify(DecoPauseLayer, EditorPauseLayer) {
     }
 
     void onDecorate(CCObject*) {
-        using Cell = std::pair<int, int>; // (kolumna, wiersz)
-        std::set<Cell> taken, solid, glow;
+        std::set<std::pair<int, int>> solid;
+        std::set<std::tuple<int, int, int>> glow; // kolumna, wiersz, obrot
 
         for (auto obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
             auto p = obj->getPosition();
-            Cell c {
-                static_cast<int>(std::floor(p.x / 30.f)),
-                static_cast<int>(std::floor(p.y / 30.f))
-            };
-            if (obj->m_objectID == 503) { glow.insert(c); continue; }
-            taken.insert(c);
-            if (obj->m_objectType == GameObjectType::Solid) solid.insert(c);
+            int x = static_cast<int>(std::floor(p.x / 30.f));
+            int y = static_cast<int>(std::floor(p.y / 30.f));
+            if (obj->m_objectID == 503) {
+                int rot = (static_cast<int>(std::lround(obj->getRotation())) + 360) % 360;
+                glow.insert({ x, y, rot });
+            }
+            else if (obj->m_objectType == GameObjectType::Solid) {
+                solid.insert({ x, y });
+            }
         }
 
+        // gora, prawo, dol, lewo
+        const int sides[4][3] = { {0, 1, 0}, {1, 0, 90}, {0, -1, 180}, {-1, 0, 270} };
         int added = 0;
-        auto create = [&](int id, Cell c) {
-            CCPoint pos { c.first * 30.f + 15.f, c.second * 30.f + 15.f };
-            if (m_editorLayer->createObject(id, pos, false)) added++;
-        };
-        auto place = [&](int id, Cell c) {
-            if (c.second >= 0 && taken.insert(c).second) create(id, c);
-        };
 
         for (auto [x, y] : solid) {
-            // poczatek platformy = brak bloku po lewej
-            if (solid.count({ x - 1, y })) continue;
+            for (auto& s : sides) {
+                int nx = x + s[0], ny = y + s[1];
+                if (ny < 0 || solid.count({ nx, ny })) continue;
+                if (!glow.insert({ nx, ny, s[2] }).second) continue;
 
-            int end = x;
-            while (solid.count({ end + 1, y })) end++;
-
-            for (int i = x; i <= end; i++) {
-                Cell above { i, y + 1 };
-                if (solid.count(above)) continue;
-
-                if (!glow.count(above)) create(503, above);
-
-                if (i == x || i == end) place(15, above);
-                else if ((i - x) % 4 == 0 && end - i >= 2) place(17, above);
-            }
-
-            // lancuchy pod koncami platformy
-            for (int edge : { x, end }) {
-                place(41, { edge, y - 1 });
+                auto obj = m_editorLayer->createObject(
+                    503, { nx * 30.f + 15.f, ny * 30.f + 15.f }, false
+                );
+                if (obj) {
+                    obj->setRotation(static_cast<float>(s[2]));
+                    added++;
+                }
             }
         }
 

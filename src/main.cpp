@@ -57,7 +57,38 @@ class $modify(DecoPauseLayer, EditorPauseLayer) {
                 }
             }
         }
+        // tlo: kola i gwiazdki (tylko jesli jeszcze ich nie ma)
+        bool hasSpace = false;
+        for (auto obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
+            if (obj->m_objectID >= 137 && obj->m_objectID <= 139) hasSpace = true;
+        }
 
+        int maxX = 0, maxY = 0;
+        for (auto [x, y] : solid) {
+            if (x > maxX) maxX = x;
+            if (y > maxY) maxY = y;
+        }
+
+        auto space = [&](int id, float x, float y, float scale) {
+            auto obj = m_editorLayer->createObject(id, { x, y }, false);
+            if (!obj) return;
+            obj->updateCustomScaleX(scale);
+            obj->updateCustomScaleY(scale);
+            obj->m_zLayer = ZLayer::B3; // za blokami
+            added++;
+        };
+
+        if (!hasSpace && !solid.empty()) {
+            float sky = (maxY + 4) * 30.f;
+            for (int x = 0, n = 0; x <= maxX; x += 3, n++) {
+                // male gwiazdki na roznych wysokosciach
+                space(139, x * 30.f + 15.f, sky + (n * 7 % 5) * 30.f, 0.2f);
+                // co jakis czas duze kolo
+                if (n % 4 == 0) {
+                    space(137 + (n / 4) % 2, x * 30.f + 15.f, sky + 60.f, 1.5f);
+                }
+            }
+        }
         FLAlertLayer::create(
             "Dekorator", fmt::format("Dodano {} dekoracji.", added), "OK"
         )->show();

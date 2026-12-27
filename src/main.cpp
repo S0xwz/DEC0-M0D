@@ -2,7 +2,6 @@
 #include <Geode/modify/EditorPauseLayer.hpp>
 #include <cmath>
 #include <set>
-#include <vector>
 
 using namespace geode::prelude;
 
@@ -22,34 +21,50 @@ class $modify(DecoPauseLayer, EditorPauseLayer) {
     }
 
     void onDecorate(CCObject*) {
-        auto cell = [](CCPoint p) {
-            return std::make_pair(
+        using Cell = std::pair<int, int>; // (kolumna, wiersz)
+        std::set<Cell> taken, solid, glow;
+
+        for (auto obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
+            auto p = obj->getPosition();
+            Cell c {
                 static_cast<int>(std::floor(p.x / 30.f)),
                 static_cast<int>(std::floor(p.y / 30.f))
-            );
-        };
-
-        // najpierw spisujemy obiekty, bo dodawanie zmienia liste
-        std::set<std::pair<int, int>> taken;
-        std::vector<CCPoint> blocks;
-        for (auto obj : CCArrayExt<GameObject*>(m_editorLayer->m_objects)) {
-            auto pos = obj->getPosition();
-            taken.insert(cell(pos));
-            if (obj->m_objectType == GameObjectType::Solid) blocks.push_back(pos);
+            };
+            if (obj->m_objectID == 503) { glow.insert(c); continue; }
+            taken.insert(c);
+            if (obj->m_objectType == GameObjectType::Solid) solid.insert(c);
         }
 
         int added = 0;
-        int i = 0;
-        auto place = [&](int id, CCPoint pos) {
-            if (!taken.insert(cell(pos)).second) return; // miejsce zajete
+        auto create = [&](int id, Cell c) {
+            CCPoint pos { c.first * 30.f + 15.f, c.second * 30.f + 15.f };
             if (m_editorLayer->createObject(id, pos, false)) added++;
         };
+        auto place = [&](int id, Cell c) {
+            if (c.second >= 0 && taken.insert(c).second) create(id, c);
+        };
 
-        for (auto pos : blocks) {
-            // ID dekoracji: 15, 16, 17 = slupki, 41 = lancuch
-            if (i % 3 == 0) place(15 + (i / 3) % 3, pos + ccp(0.f, 30.f));
-            if (i % 4 == 0 && pos.y > 45.f) place(41, pos - ccp(0.f, 30.f));
-            i++;
+        for (auto [x, y] : solid) {
+            // poczatek platformy = brak bloku po lewej
+            if (solid.count({ x - 1, y })) continue;
+
+            int end = x;
+            while (solid.count({ end + 1, y })) end++;
+
+            for (int i = x; i <= end; i++) {
+                Cell above { i, y + 1 };
+                if (solid.count(above)) continue;
+
+                if (!glow.count(above)) create(503, above);
+
+                if (i == x || i == end) place(15, above);
+                else if ((i - x) % 4 == 0 && end - i >= 2) place(17, above);
+            }
+
+            // lancuchy pod koncami platformy
+            for (int edge : { x, end }) {
+                place(41, { edge, y - 1 });
+            }
         }
 
         FLAlertLayer::create(
